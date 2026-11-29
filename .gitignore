@@ -1,0 +1,9 @@
+node_modules/
+.cache/
+.env
+.env.*
+*service-account*.json
+*serviceAccount*.json
+*.pem
+*.key
+*.log

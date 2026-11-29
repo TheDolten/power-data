@@ -1,0 +1,24 @@
+{
+  "firebase": {
+    "projectId": "light-app-f0b2e",
+    "databaseURL": "https://light-app-f0b2e-default-rtdb.europe-west1.firebasedatabase.app/"
+  },
+  "regionId": 3,
+  "cityId": 6,
+  "timeZone": "Europe/Kyiv",
+  "yasno": "https://app.yasno.ua/api/blackout-service/public/shutdowns",
+  "operators": {
+    "dtek": { "id": 301, "minQueues": 6, "site": "https://www.dtek-dnem.com.ua/ua/shutdowns" },
+    "cek": { "id": 303, "minQueues": 12, "directory": "https://cek.dp.ua/index.php/cpojivaham/pobutovi-spozhyvachi/viznachennya-chergy.html" }
+  },
+  "geometry": {
+    "extract": "https://download.geofabrik.de/europe/ukraine-latest.osm.pbf",
+    "attribution": "© OpenStreetMap contributors",
+    "license": "https://www.openstreetmap.org/copyright",
+    "refreshDays": 7,
+    "chunkZoom": 16,
+    "extent": 8192,
+    "minBuildings": 10000
+  },
+  "addressRequestsPerRun": 72
+}

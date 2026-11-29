@@ -1,0 +1,17 @@
+{
+  "name": "power-data",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "check": "node scripts/validate.js --check",
+    "test": "node --test",
+    "update": "node scripts/update-firebase.js",
+    "dry-run": "node scripts/update-firebase.js --dry-run --schedules-only"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.0",
+    "geojson-vt": "^4.0.2"
+  }
+}

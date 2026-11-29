@@ -1,0 +1,16 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "meta": { ".read": true },
+    "geo": { "chunks": { "$chunk": { "$version": { ".read": true } } } },
+    "power": {
+      "buildings": { "$buildingId": { ".read": true } },
+      "chunks": { "$chunk": { "$version": { ".read": true } } }
+    },
+    "schedules": {
+      "dtek": { ".read": true },
+      "cek": { ".read": true }
+    }
+  }
+}
