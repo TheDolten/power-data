@@ -1,0 +1,82 @@
+name: Update power data
+
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Validate without publishing to Firebase
+        type: boolean
+        default: false
+      refresh_geometry:
+        description: Refresh the OpenStreetMap extract immediately
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: power-data-firebase
+  cancel-in-progress: false
+
+jobs:
+  update:
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 21
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run check
+      - run: npm test
+      - uses: actions/cache/restore@v5
+        id: checkpoint
+        with:
+          path: .cache
+          key: power-data-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: power-data-v1-
+      - name: Check whether geometry is due
+        id: geometry
+        env:
+          FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
+          FIREBASE_DATABASE_URL: ${{ secrets.FIREBASE_DATABASE_URL }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          REFRESH_GEOMETRY: ${{ inputs.refresh_geometry }}
+        run: |
+          args=(--needs-geometry)
+          if [[ "$REFRESH_GEOMETRY" == 'true' ]]; then args+=(--refresh-geometry); fi
+          needed=$(node scripts/update-firebase.js "${args[@]}")
+          echo "needed=$needed" >> "$GITHUB_OUTPUT"
+      - name: Install Osmium for the OpenStreetMap extract
+        if: steps.geometry.outputs.needed == 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install --no-install-recommends -y osmium-tool
+      - name: Fetch, validate and publish
+        id: publish
+        env:
+          FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
+          FIREBASE_DATABASE_URL: ${{ secrets.FIREBASE_DATABASE_URL }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          REFRESH_GEOMETRY: ${{ inputs.refresh_geometry }}
+          GEOMETRY_NEEDED: ${{ steps.geometry.outputs.needed }}
+        run: |
+          args=()
+          if [[ "$DRY_RUN" == 'true' ]]; then args+=(--dry-run); fi
+          if [[ "$REFRESH_GEOMETRY" == 'true' ]]; then args+=(--refresh-geometry); fi
+          if [[ "$GEOMETRY_NEEDED" != 'true' ]]; then args+=(--skip-geometry); fi
+          node scripts/update-firebase.js "${args[@]}"
+      - uses: actions/cache/save@v5
+        if: inputs.dry_run != true && (steps.publish.outputs.changed == 'true' || steps.checkpoint.outputs.cache-matched-key == '')
+        with:
+          path: .cache
+          key: power-data-v1-${{ github.run_id }}-${{ github.run_attempt }}
