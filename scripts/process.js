@@ -22,23 +22,26 @@ export function geometryDue(state, now, force = false) {
   return !state.geometryVersion || now - (state.geometryCheckedAt || 0) >= geometryOptions.refreshDays * DAY;
 }
 
-async function lookupDtek(addresses, state, { fetcher, now, log }) {
-  const catalogue = createDtekDirectory({ cache: state.lists, fetcher, now });
+async function lookupDtek(addresses, state, { fetcher, now, log, addressBudget }) {
+  const catalogue = createDtekDirectory({ cache: state.lists, fetcher, now, budget: addressBudget });
   const signature = digest(Object.keys(state.schedules.dtek?.queues || {}));
   const active = Object.keys(addresses);
   const pending = active.filter(key => {
     const item = state.matches[key];
-    return !item || item.signature !== signature || now - item.at >= (item.match ? ASSIGNMENT_AGE : 10 * DAY);
+    return !item || item.signature !== signature || now - item.at >= (item.match?.queue ? ASSIGNMENT_AGE : DAY);
   });
   pending.sort((a, b) => (state.matches[a]?.at || 0) - (state.matches[b]?.at || 0) || addresses[a].distance - addresses[b].distance || a.localeCompare(b));
   let cursor = 0;
   let failureLogged = false;
+  let checked = 0, confirmed = 0;
   async function worker() {
-    while (cursor < Math.min(pending.length, sources.addressRequestsPerRun * 3) && !catalogue.exhausted()) {
+    while (cursor < Math.min(pending.length, addressBudget * 3) && !catalogue.exhausted()) {
       const key = pending[cursor++];
       try {
         const match = await catalogue.resolve(...addresses[key].pair);
         state.matches[key] = { at: now, signature, match };
+        checked++;
+        if (match?.queue) confirmed++;
       } catch (error) {
         if (!(error instanceof BudgetReached) && !failureLogged) {
           failureLogged = true;
@@ -48,6 +51,7 @@ async function lookupDtek(addresses, state, { fetcher, now, log }) {
     }
   }
   await Promise.all([worker(), worker()]);
+  return { requests: catalogue.requestsUsed(), checked, confirmed, remaining: pending.length - checked };
 }
 
 function setGeo(state, old, loaded, now) {
@@ -64,7 +68,8 @@ function setGeo(state, old, loaded, now) {
 }
 
 export async function collect(previous, priorGeometry, options = {}) {
-  const { now = Date.now(), fetcher = fetch, forceGeometry = false, skipGeometry = false, schedulesOnly = false, geometryLoader = fetchGeometry, log = console.warn } = options;
+  const { now = Date.now(), fetcher = fetch, forceGeometry = false, skipGeometry = false, schedulesOnly = false,
+    geometryLoader = fetchGeometry, log = console.warn, addressBudget = sources.addressRequestsPerRun } = options;
   const state = { ...previous, schedules: { ...previous.schedules }, matches: { ...previous.matches }, lists: {} };
   const enabledGeometry = !schedulesOnly && !skipGeometry && geometryDue(state, now, forceGeometry);
   const refreshCek = !schedulesOnly && now >= (state.cekRetryAt || 0) && (!state.cek || now - state.cek.at >= DAY);
@@ -106,13 +111,14 @@ export async function collect(previous, priorGeometry, options = {}) {
     matched[id] = value || key;
     if (!value && !Object.hasOwn(addresses, key)) addresses[key] = { pair, distance: Math.min(...tiles.map(distance)) };
   }
+  let addressProgress;
   if (schedulesOnly) state.lists = previous.lists;
   else if (state.cek && now - state.cek.at < 7 * DAY && state.schedules.dtek) {
     state.lists = Object.fromEntries(Object.entries(previous.lists).filter(([, item]) => item.until > now));
-    await lookupDtek(addresses, state, { now, fetcher, log });
+    addressProgress = await lookupDtek(addresses, state, { now, fetcher, log, addressBudget });
     for (const key of Object.keys(state.matches)) if (!addresses[key]) delete state.matches[key];
   } else state.lists = previous.lists;
-  return { state, geometry, geometryChunks: chunks, matched };
+  return { state, geometry, geometryChunks: chunks, matched, addressProgress };
 }
 
 export function makePublic({ state, geometry, matched }, now = Date.now()) {

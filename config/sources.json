@@ -20,5 +20,5 @@
     "extent": 8192,
     "minBuildings": 10000
   },
-  "addressRequestsPerRun": 72
+  "addressRequestsPerRun": 144
 }

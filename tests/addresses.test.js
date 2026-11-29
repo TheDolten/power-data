@@ -53,3 +53,17 @@ test('DTEK duplicate street and house entries are left unresolved', async () => 
   } });
   assert.equal(await directory.resolve('проспект Дмитра Яворницького', '41'), null);
 });
+
+test('an address-specific 404 does not stop verification of other buildings', async () => {
+  const directory = createDtekDirectory({ fetcher: async url => {
+    const target = new URL(url);
+    if (target.pathname.endsWith('/streets')) return Response.json([{ id: 1, value: 'вул. Калинова' }]);
+    if (target.pathname.endsWith('/houses')) return Response.json([{ id: 2, value: '1' }, { id: 3, value: '3' }]);
+    if (target.searchParams.get('houseId') === '2') return new Response(null, { status: 404 });
+    return Response.json({ group: 17, subgroup: 1 });
+  } });
+  assert.equal(await directory.resolve('Калинова вулиця', '1'), null);
+  assert.equal(directory.exhausted(), false);
+  assert.deepEqual(await directory.resolve('Калинова вулиця', '3'), { operator: 'dtek', queue: '17.1' });
+  assert.equal(directory.requestsUsed(), 4);
+});

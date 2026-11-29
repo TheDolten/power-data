@@ -153,7 +153,12 @@ export async function makePlan(previous, result, now = Date.now()) {
   for (const path of new Set([...retainedChunks, ...interrupted])) if (!wanted.has(path)) updates[path] = null;
   if (interrupted.length) updates['internal/staged'] = null;
   if (bytes(updates) > LIMIT) throw new SourceError('Atomic Firebase update exceeds size limit');
-  return { updates, blobs, publicChanged, version, meta, interrupted };
+  const coverage = { addressed: Object.keys(result.geometry?.index || {}).length, assigned: 0, active: 0 };
+  for (const row of Object.values(buildings)) {
+    if (row.q) coverage.assigned++;
+    if (row.s !== 'gray' || row.e) coverage.active++;
+  }
+  return { updates, blobs, publicChanged, version, meta, interrupted, coverage };
 }
 
 export async function commitPlan(db, plan, limit = LIMIT) {
@@ -194,7 +199,12 @@ async function main() {
   const dryRun = args.has('--dry-run'), schedulesOnly = args.has('--schedules-only');
   const forceGeometry = args.has('--refresh-geometry');
   const skipGeometry = args.has('--skip-geometry');
-  if ([...args].some(arg => !['--dry-run', '--schedules-only', '--refresh-geometry', '--skip-geometry', '--needs-geometry'].includes(arg))) throw new SourceError('Unknown argument');
+  const budgets = [...args].filter(arg => arg.startsWith('--address-budget='));
+  const addressBudget = budgets.length ? Number(budgets[0].slice('--address-budget='.length)) : sources.addressRequestsPerRun;
+  if (budgets.length > 1 || !Number.isInteger(addressBudget) || addressBudget < 1 || addressBudget > 600) {
+    throw new SourceError('Address budget must be between 1 and 600 requests');
+  }
+  if ([...args].some(arg => !budgets.includes(arg) && !['--dry-run', '--schedules-only', '--refresh-geometry', '--skip-geometry', '--needs-geometry'].includes(arg))) throw new SourceError('Unknown argument');
   const hasCredentials = Boolean(process.env.FIREBASE_PROJECT_ID || process.env.FIREBASE_DATABASE_URL || process.env.FIREBASE_SERVICE_ACCOUNT);
   const app = !dryRun || hasCredentials ? initializeApp(credentials()) : null;
   try {
@@ -204,10 +214,12 @@ async function main() {
       console.log(!schedulesOnly && geometryDue(previous.state, Date.now(), forceGeometry));
       return;
     }
-    const result = await collect(previous.state, previous.geometry, { forceGeometry, skipGeometry, schedulesOnly });
+    const result = await collect(previous.state, previous.geometry, { forceGeometry, skipGeometry, schedulesOnly, addressBudget });
     const plan = await makePlan(previous, result);
     const changes = Object.keys(plan.updates).length + Object.keys(plan.blobs).length;
     console.log(`${dryRun ? 'Dry-run' : 'Update'}: ${changes} changed paths, ${Object.keys(plan.meta.chunks).length} tiles, ${Object.keys(result.state.schedules).length} schedules`);
+    if (result.geometry) console.log(`Coverage: ${plan.coverage.active} current statuses, ${plan.coverage.assigned}/${plan.coverage.addressed} buildings with an assigned queue, ${result.geometry.count} buildings total`);
+    if (result.addressProgress) console.log(`DTEK lookup: ${result.addressProgress.requests}/${addressBudget} requests, ${result.addressProgress.checked} checked, ${result.addressProgress.confirmed} with a queue, ${result.addressProgress.remaining} due`);
     const changed = !dryRun && await commitPlan(db, plan);
     if (changed) await saveLocal(plan);
     if (process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, `changed=${changed}\n`);

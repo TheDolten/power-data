@@ -21,6 +21,7 @@ export function createDtekDirectory({ cache = {}, now = Date.now(), fetcher = fe
     try {
       return await request(`${sources.yasno}/addresses/v2/${path}?${query}`, `DTEK address ${path}`, { fetcher, limit: 75_000 });
     } catch (error) {
+      if (path === 'group' && error instanceof SourceError && error.status === 404) return null;
       // No retries against protection pages, throttling or an unavailable directory.
       blocked = true;
       throw error;
@@ -82,6 +83,7 @@ export function createDtekDirectory({ cache = {}, now = Date.now(), fetcher = fe
     }
     if (homes.size !== 1) return null;
     const raw = await lookup('group', homes.values().next().value);
+    if (raw === null) return null;
     if (!Number.isInteger(raw?.group) || !Number.isInteger(raw?.subgroup)) {
       throw new SourceError('DTEK address group: invalid group response');
     }
@@ -89,7 +91,7 @@ export function createDtekDirectory({ cache = {}, now = Date.now(), fetcher = fe
       ? { operator: 'dtek', queue: `${raw.group}.${raw.subgroup}` } : { operator: 'dtek' };
   }
 
-  return { resolve, exhausted: () => used >= budget || blocked };
+  return { resolve, exhausted: () => used >= budget || blocked, requestsUsed: () => used };
 }
 
 if (isMain(import.meta.url)) await runSource(() => fetchDtek());
