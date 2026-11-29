@@ -13,6 +13,10 @@ on:
         description: Refresh the OpenStreetMap extract immediately
         type: boolean
         default: false
+      address_budget:
+        description: DTEK address requests for this run (1–600)
+        type: number
+        default: 480
 
 permissions:
   contents: read
@@ -69,11 +73,13 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run }}
           REFRESH_GEOMETRY: ${{ inputs.refresh_geometry }}
           GEOMETRY_NEEDED: ${{ steps.geometry.outputs.needed }}
+          ADDRESS_BUDGET: ${{ inputs.address_budget }}
         run: |
           args=()
           if [[ "$DRY_RUN" == 'true' ]]; then args+=(--dry-run); fi
           if [[ "$REFRESH_GEOMETRY" == 'true' ]]; then args+=(--refresh-geometry); fi
           if [[ "$GEOMETRY_NEEDED" != 'true' ]]; then args+=(--skip-geometry); fi
+          if [[ -n "$ADDRESS_BUDGET" ]]; then args+=("--address-budget=$ADDRESS_BUDGET"); fi
           node scripts/update-firebase.js "${args[@]}"
       - uses: actions/cache/save@v5
         if: inputs.dry_run != true && (steps.publish.outputs.changed == 'true' || steps.checkpoint.outputs.cache-matched-key == '')
