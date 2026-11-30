@@ -31,6 +31,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 21
     steps:
+      - name: Log update start
+        env:
+          SCHEDULE: ${{ github.event.schedule }}
+        run: echo "Started at $(date -u +%FT%TZ) (schedule ${SCHEDULE:-manual})"
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
@@ -59,6 +63,14 @@ jobs:
           if [[ "$REFRESH_GEOMETRY" == 'true' ]]; then args+=(--refresh-geometry); fi
           needed=$(node scripts/update-firebase.js "${args[@]}")
           echo "needed=$needed" >> "$GITHUB_OUTPUT"
+      - name: Publish schedules before refreshing geometry
+        if: steps.geometry.outputs.needed == 'true' && inputs.dry_run != true
+        continue-on-error: true
+        env:
+          FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
+          FIREBASE_DATABASE_URL: ${{ secrets.FIREBASE_DATABASE_URL }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: node scripts/update-firebase.js --schedules-only
       - name: Install Osmium for the OpenStreetMap extract
         if: steps.geometry.outputs.needed == 'true'
         run: |
