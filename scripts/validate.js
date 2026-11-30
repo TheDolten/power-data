@@ -75,18 +75,27 @@ export function validateState(state) {
 export function validatePublication(result, manifest, now) {
   validateState(result.state);
   validateGeometry(result.geometry, result.geometryChunks);
+  for (const [operator, schedule] of Object.entries(result.state.schedules)) {
+    valid(manifest.meta.scheduleVersions[operator] === digest(schedule), 'schedule version');
+  }
   for (const [id, row] of Object.entries(manifest.buildings)) {
     valid(result.geometry?.index[id] && Object.hasOwn(sources.operators, row.o) && (!row.q || queueKey(row.q)) && colors.has(row.s), 'building power record');
     valid(!row.e || row.s === 'gray', 'emergency color');
     if (row.s !== 'gray' || row.e) {
       valid(Number.isSafeInteger(row.until) && row.until > now && row.until <= now + 26 * 60 * 60_000, 'power cache expiration');
     }
+    if (row.q || row.e || row.s !== 'gray') {
+      valid(result.geometry.index[id].tiles.every(tile => Object.hasOwn(manifest.powerChunks[tile] || {}, id)), 'assigned building missing from tile');
+    }
   }
   for (const [tile, chunk] of Object.entries(manifest.powerChunks)) {
     valid(tilePattern.test(tile) && digest(chunk) === manifest.meta.chunks[tile]?.p, 'power chunk version');
     for (const [id, values] of Object.entries(chunk)) {
       const power = manifest.buildings[id];
-      valid(power && result.geometry.index[id].tiles.includes(tile) && power.s === values[0] && power.until === values[1] && Boolean(power.e) === Boolean(values[2]), 'power chunk membership');
+      valid(power && result.geometry.index[id].tiles.includes(tile) && power.s === values[0] &&
+        (power.until || 0) === values[1] && Boolean(power.e) === Boolean(values[2]) &&
+        (power.q ? values.length === 5 && power.o === values[3] && queueKey(power.q) === values[4] : values.length === 3),
+      'power chunk membership');
     }
   }
 }

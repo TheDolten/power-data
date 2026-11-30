@@ -131,6 +131,9 @@ export async function makePlan(previous, result, now = Date.now()) {
     for (const [operator, timestamp] of Object.entries(meta.sourceUpdatedAt)) {
       if (head.sourceUpdatedAt?.[operator] !== timestamp) updates[`meta/sourceUpdatedAt/${operator}`] = timestamp;
     }
+    for (const [operator, revision] of Object.entries(meta.scheduleVersions)) {
+      if (head.scheduleVersions?.[operator] !== revision) updates[`meta/scheduleVersions/${operator}`] = revision;
+    }
     for (const [tile, row] of Object.entries(meta.chunks)) if (!equal(row, head.chunks?.[tile])) updates[`meta/chunks/${tile}`] = row;
     for (const tile of Object.keys(head.chunks || {})) if (!Object.hasOwn(meta.chunks, tile)) updates[`meta/chunks/${tile}`] = null;
     updates['meta/updatedAt'] = new Date(now).toISOString();

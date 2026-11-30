@@ -133,9 +133,12 @@ export function makePublic({ state, geometry, matched }, now = Date.now()) {
     if (!statusCache.has(key)) statusCache.set(key, currentStatus(state.schedules[operator], queue, now));
     const status = statusCache.get(key);
     rows[id] = { o: operator, ...(queueKey(queue) ? { q: queue } : {}), ...status };
-    if (status.s === 'gray' && !status.e) continue;
+    const assigned = queueKey(queue);
+    if (status.s === 'gray' && !status.e && !assigned) continue;
     for (const tile of geometry.index[id].tiles) {
-      (byTile[tile] ||= {})[id] = [status.s, status.until, ...(status.e ? [1] : [])];
+      (byTile[tile] ||= {})[id] = assigned
+        ? [status.s, status.until || 0, status.e ? 1 : 0, operator, assigned]
+        : [status.s, status.until, 1];
     }
   }
   const chunks = {}, powerChunks = {};
@@ -146,9 +149,12 @@ export function makePublic({ state, geometry, matched }, now = Date.now()) {
       chunks[tile].p = digest(powerChunks[tile]);
     }
   }
-  const sourceUpdatedAt = {};
+  const sourceUpdatedAt = {}, scheduleVersions = {};
   for (const operator of ['dtek', 'cek']) {
-    if (state.schedules[operator]) sourceUpdatedAt[operator] = state.schedules[operator].updatedAt;
+    if (state.schedules[operator]) {
+      sourceUpdatedAt[operator] = state.schedules[operator].updatedAt;
+      scheduleVersions[operator] = digest(state.schedules[operator]);
+    }
   }
   if (geometry) sourceUpdatedAt.osm = geometry.sourceUpdatedAt;
   const meta = {
@@ -158,6 +164,7 @@ export function makePublic({ state, geometry, matched }, now = Date.now()) {
     attribution: geometryOptions.attribution,
     license: geometryOptions.license,
     sourceUpdatedAt,
+    scheduleVersions,
     chunks: ordered(chunks),
   };
   const buildings = ordered(rows);

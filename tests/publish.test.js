@@ -69,6 +69,15 @@ test('source outages retain validated schedules and geometry', async () => {
   assert.equal(warnings.length, 2);
 });
 
+test('known assignments remain in map tiles during a gap in the schedule', async () => {
+  const data = prior();
+  data.state.schedules.cek.queues['2_1']['2026-11-29'] = { mode: 'waiting' };
+  const plan = await makePlan({ head: {}, state: emptyState(), version: '' }, data, now);
+  const tile = data.geometry.index.w100.tiles[0];
+  assert.deepEqual(plan.blobs[`power/chunks/${tile}/${plan.meta.chunks[tile].p}`].w100, ['gray', 0, 0, 'cek', '2_1']);
+  assert.equal(plan.updates['meta/scheduleVersions/cek'], digest(data.state.schedules.cek));
+});
+
 test('a failed staged write never advances the published manifest', async () => {
   const calls = [];
   let fail = true;
